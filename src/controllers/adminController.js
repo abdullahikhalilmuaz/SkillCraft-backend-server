@@ -7,6 +7,7 @@ import Notification from "../models/Notification.js";
 import Review from "../models/Review.js";
 import Quiz from "../models/Quiz.js";
 import Lesson from "../models/Lesson.js";
+import { broadcastNotification } from "./notificationController.js";
 
 // ==========================================
 // 1. DASHBOARD OVERVIEW
@@ -87,17 +88,36 @@ export const updateStudentStatus = async (req, res) => {
   try {
     const { id } = req.params;
     const { isApproved } = req.body; // Using isApproved as a proxy for Active/Suspended
-    const student = await User.findByIdAndUpdate(
-      id,
+
+    // ✅ FIX: validate the payload so a bad request can't silently no-op
+    if (typeof isApproved !== "boolean") {
+      return res.status(400).json({
+        success: false,
+        message: "isApproved must be a boolean",
+      });
+    }
+
+    // ✅ FIX: only allow updating real students (prevents accidental tutor/admin changes
+    //         from this endpoint and prevents admins from suspending themselves here)
+    const student = await User.findOneAndUpdate(
+      { _id: id, role: "student" },
       { isApproved },
       { new: true },
     ).select("-password");
-    if (!student)
+
+    if (!student) {
       return res
         .status(404)
         .json({ success: false, message: "Student not found" });
-    res.json({ success: true, student });
+    }
+
+    res.json({
+      success: true,
+      message: isApproved ? "Student activated" : "Student suspended",
+      student,
+    });
   } catch (error) {
+    console.error("Update student status error:", error);
     res
       .status(500)
       .json({ success: false, message: "Failed to update student status" });
@@ -338,20 +358,24 @@ export const revokeCertificate = async (req, res) => {
   }
 };
 
-// ==========================================
-// 8. NOTIFICATIONS SYSTEM
-// ==========================================
 export const sendNotification = async (req, res) => {
   try {
-    const { title, message, audience } = req.body;
+    const { title, message, audience, link, type } = req.body;
+
     const notification = await Notification.create({
       title,
       message,
       audience,
+      link: link || "",
+      type: type || "announcement",
       sentBy: req.user._id,
     });
+
+    broadcastNotification(notification);
+
     res.status(201).json({ success: true, notification });
   } catch (error) {
+    console.error("Send notification error:", error);
     res
       .status(500)
       .json({ success: false, message: "Failed to send notification" });

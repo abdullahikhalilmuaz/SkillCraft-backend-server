@@ -5,14 +5,13 @@ export const protect = async (req, res, next) => {
   try {
     let token;
 
-    // Expected:
-    // Authorization: Bearer <token>
-
     if (
       req.headers.authorization &&
       req.headers.authorization.startsWith("Bearer ")
     ) {
       token = req.headers.authorization.split(" ")[1];
+    } else if (req.query.token) {
+      token = req.query.token;
     }
 
     if (!token) {
@@ -40,8 +39,14 @@ export const protect = async (req, res, next) => {
       });
     }
 
-    req.user = user;
+    if (user.role === "student" && !user.isApproved) {
+      return res.status(403).json({
+        success: false,
+        message: "Your account has been suspended.",
+      });
+    }
 
+    req.user = user;
     next();
   } catch (error) {
     console.error("Authentication error:", error.message);
@@ -59,7 +64,6 @@ export const protect = async (req, res, next) => {
     });
   }
 };
-
 
 export const authorize = (...roles) => {
   return (req, res, next) => {

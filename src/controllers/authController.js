@@ -134,6 +134,15 @@ export const login = async (req, res) => {
       });
     }
 
+    // ✅ FIX: block suspended students at login
+    if (user.role === "student" && !user.isApproved) {
+      return res.status(403).json({
+        success: false,
+        message:
+          "Your account has been suspended. Please contact the administrator.",
+      });
+    }
+
     const token = generateToken(user._id);
 
     res.status(200).json({
